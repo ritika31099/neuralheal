@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Doctor Registration</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; background:#f7f7fb; margin:0; padding:24px; }
+    .card { max-width: 760px; margin: 0 auto; background:#fff; padding: 20px; border-radius: 12px; box-shadow: 0 10px 24px rgba(0,0,0,.06); }
+    h1 { margin-top: 0; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { font-size: 14px; color:#333; }
+    input, select, button, textarea { padding: 10px; border:1px solid #ddd; border-radius:8px; width:100%; box-sizing: border-box;}
+    button.primary { background:#111; color:#fff; border:none; cursor:pointer; }
+    button.ghost { background:#f1f1f4; border:1px solid #e5e5ea; cursor:pointer; }
+    .slots { margin-top: 10px; }
+    .slot-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .slot-row button { padding: 8px 10px; }
+    .muted { color:#666; font-size: 13px; }
+    .spacer { height: 10px; }
+    .actions { display:flex; gap:10px; justify-content:flex-end; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Doctor Registration</h1>
+
+    <form id="docForm">
+      <div class="row">
+        <div>
+          <label>Name</label>
+          <input id="name" required />
+        </div>
+        <div>
+          <label>Age</label>
+          <input id="age" type="number" min="18" required />
+        </div>
+        <div>
+          <label>Email</label>
+          <input id="email" type="email" required />
+        </div>
+        <div>
+          <label>Phone</label>
+          <input id="phone" required />
+        </div>
+        <div>
+          <label>Qualification</label>
+          <input id="qualification" required />
+        </div>
+        <div>
+          <label>Speciality</label>
+          <input id="speciality" required />
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+      <h3>Meeting Slots</h3>
+      <p class="muted">Add slots (day, start, end, fee).</p>
+
+      <div id="slots" class="slots"></div>
+
+      <div class="actions">
+        <button type="button" id="addSlotBtn" class="ghost">+ Add Slot</button>
+        <button type="submit" class="primary">Save Doctor</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const dayOptions = `
+      <option value="">Day</option>
+      <option>Monday</option><option>Tuesday</option><option>Wednesday</option>
+      <option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
+    `;
+
+    const slotsDiv = document.getElementById('slots');
+    const addSlotBtn = document.getElementById('addSlotBtn');
+
+    function addSlotRow(day='', start='', end='', fee='') {
+      const row = document.createElement('div');
+      row.className = 'slot-row';
+      row.innerHTML = `
+        <select class="slot-day" required>${dayOptions}</select>
+        <input type="time" class="slot-start" required />
+        <input type="time" class="slot-end" required />
+        <input type="number" min="0" class="slot-fee" placeholder="Fee" required />
+        <button type="button" class="ghost remove">✕</button>
+      `;
+      row.querySelector('.slot-day').value = day;
+      row.querySelector('.slot-start').value = start;
+      row.querySelector('.slot-end').value = end;
+      row.querySelector('.slot-fee').value = fee;
+      row.querySelector('.remove').onclick = () => row.remove();
+      slotsDiv.appendChild(row);
+    }
+
+    addSlotBtn.onclick = () => addSlotRow();
+    addSlotRow(); // default one row
+
+    document.getElementById('docForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const doctor = {
+        name: document.getElementById('name').value.trim(),
+        age: Number(document.getElementById('age').value),
+        email: document.getElementById('email').value.trim(),
+        phone: document.getElementById('phone').value.trim(),
+        qualification: document.getElementById('qualification').value.trim(),
+        speciality: document.getElementById('speciality').value.trim(),
+      };
+
+      const slots = Array.from(document.querySelectorAll('.slot-row')).map(r => ({
+        day: r.querySelector('.slot-day').value,
+        start: r.querySelector('.slot-start').value,
+        end: r.querySelector('.slot-end').value,
+        fee: Number(r.querySelector('.slot-fee').value)
+      })).filter(s => s.day && s.start && s.end && s.fee > 0);
+
+      if (!slots.length) {
+        alert('Please add at least one valid slot with fee.');
+        return;
+      }
+
+      try {
+        const resp = await fetch('/api/doctor/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ doctor, slots })
+        });
+        const result = await resp.json();
+        if (result.success) {
+          alert(`✅ Saved. Doctor ID: ${result.doctorId} | Slots: ${result.slotsSaved}`);
+          e.target.reset();
+          slotsDiv.innerHTML = '';
+          addSlotRow();
+        } else {
+          alert(`❌ Failed: ${result.error}`);
+        }
+      } catch (err) {
+        console.error(err);
+        alert('Network error.');
+      }
+    });
+  </script>
+</body>
+</html>

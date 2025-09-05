@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>NeuralHeal · Book (Next 14 Days)</title>
+<style>
+  :root{
+    --bg:#0f1115;--card:#171a21;--muted:#94a3b8;--text:#e7ebf3;--line:#23293a;
+    --ok:#157347;--off:#6c757d;--accent:#7aa2ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;background:linear-gradient(180deg,#0b0e14,#121622);color:var(--text)}
+  .wrap{max-width:1050px;margin:0 auto;padding:20px}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+  .brand{display:flex;gap:10px;align-items:center}
+  .brand h1{font-size:18px;margin:0}
+  .pill{font-size:12px;background:#1e2433;border:1px solid #2a3042;border-radius:999px;padding:4px 8px;color:#cbd5e1}
+  .card{background:#171a21;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.24)}
+  label{font-size:13px;color:#c7d2fe}
+  select{width:100%;padding:10px;border-radius:10px;border:1px solid #263049;background:#0e1118;color:var(--text)}
+  .controls{display:grid;grid-template-columns:1fr auto;gap:12px}
+  .legend{display:flex;gap:8px;align-items:center;font-size:12px;color:#cbd5e1}
+  .dot{width:10px;height:10px;border-radius:50%}
+  .dot.ok{background:var(--ok)} .dot.off{background:var(--off)}
+  .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:14px}
+  .day{border:1px solid var(--line);border-radius:14px;padding:12px;background:#121621}
+  .day h3{margin:0 0 10px 0;font-size:14px;color:#dbe1ef}
+  .slots{display:flex;flex-wrap:wrap;gap:8px}
+  .slot{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#0f1422}
+  .slot .time{font-weight:700}
+  .slot .fee{font-size:12px;color:#cbd5e1}
+  .slot button{border:1px solid #31406a;background:#0e1322;color:#e5edff;border-radius:10px;padding:6px 10px;font-weight:600;cursor:pointer}
+  .slot.available button{background:var(--ok);border-color:var(--ok)}
+  .slot.booked{opacity:.55}
+  .slot.booked button{background:var(--off);border-color:var(--off);cursor:not-allowed}
+  .muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3v18M3 12h18" stroke="#7aa2ff" stroke-width="2" stroke-linecap="round"/></svg>
+      <h1>Book an Appointment (Next 14 Days)</h1>
+    </div>
+    <div class="right">
+      <span id="userPill" class="pill">Checking login…</span>
+      <a id="loginLink" class="pill" href="/login.html">Login</a>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="controls">
+      <div>
+        <label>Choose Doctor</label>
+        <select id="doctorSel"><option value="">Loading…</option></select>
+      </div>
+      <div class="legend">
+        <span class="dot ok"></span> Available
+        <span class="dot off" style="margin-left:10px"></span> Booked
+      </div>
+    </div>
+
+    <div id="status" class="muted" style="margin-top:10px">Pick a doctor to see 14-day availability.</div>
+    <div id="daysWrap" class="days"></div>
+  </section>
+</div>
+
+<script>
+const els = {
+  userPill: document.getElementById('userPill'),
+  loginLink: document.getElementById('loginLink'),
+  doctorSel: document.getElementById('doctorSel'),
+  status: document.getElementById('status'),
+  daysWrap: document.getElementById('daysWrap'),
+};
+
+let CURRENT_USER = null;
+let DOCTORS = [];
+
+function fmtDateLabel(iso){
+  const d = new Date(iso + 'T00:00:00');
+  return d.toLocaleDateString(undefined,{ weekday:'short', month:'short', day:'numeric' });
+}
+function addDays(baseISO, n){
+  const d = new Date(baseISO + 'T00:00:00'); d.setDate(d.getDate()+n);
+  return d.toISOString().slice(0,10);
+}
+function todayISO(){ return new Date().toISOString().slice(0,10); }
+
+// --- 1) auth: require login ---
+async function checkAuth(){
+  const r = await fetch('/api/me', { credentials:'include' });
+  if (!r.ok) {
+    // hard redirect to login
+    window.location.href = '/login.html';
+    return;
+  }
+  const data = await r.json();
+  CURRENT_USER = data.user;
+  els.userPill.textContent = CURRENT_USER.email || 'Logged in';
+  els.loginLink.textContent = 'Logout';
+  els.loginLink.href = '#';
+  els.loginLink.onclick = async (e)=>{ e.preventDefault(); await fetch('/api/logout',{method:'POST',credentials:'include'}); location.href='/login.html'; };
+}
+
+// --- 2) load doctors ---
+async function loadDoctors(){
+  const r = await fetch('/api/doctors', { credentials:'include' });
+  const data = await r.json();
+  DOCTORS = data.doctors || [];
+  if (!DOCTORS.length){
+    els.doctorSel.innerHTML = `<option value="">No doctors found</option>`;
+    els.status.textContent = 'No doctors configured yet.';
+    return;
+  }
+  els.doctorSel.innerHTML = `<option value="">-- Select doctor --</option>` +
+    DOCTORS.map(d=>`<option value="${d.id}">${d.name} — ${d.speciality||''}</option>`).join('');
+}
+
+// --- 3) load 14-day availability & render (hide empty days) ---
+async function loadTwoWeeks(){
+  const id = els.doctorSel.value;
+  if(!id){
+    els.status.textContent='Pick a doctor to see 14-day availability.';
+    els.daysWrap.innerHTML='';
+    return;
+  }
+  const from = todayISO();
+  const to = addDays(from, 13);
+
+  els.status.textContent = 'Loading availability…';
+  els.daysWrap.innerHTML = '';
+
+  const r = await fetch(`/api/doctors/${id}/availability?from=${from}&to=${to}`, { credentials:'include' });
+  if(!r.ok){ els.status.textContent='Failed to load availability.'; return; }
+
+  const data = await r.json();
+  const days = data.availability || [];
+
+  // ✅ only days that have any slots at all
+  const daysWithSlots = days.filter(d => Array.isArray(d.slots) && d.slots.length > 0);
+
+  if (!daysWithSlots.length){
+    els.status.textContent = 'No slots in the next 14 days.';
+    els.daysWrap.innerHTML = '';
+    return;
+  }
+
+  els.status.textContent = '';
+  els.daysWrap.innerHTML = daysWithSlots.map(day=>{
+    const content = day.slots.map(s => `
+      <div class="slot ${s.available ? 'available' : 'booked'}" data-date="${day.date}" data-start="${s.start}">
+        <span class="time">${s.start}–${s.end}</span>
+        <span class="fee">₹${s.fee||0}</span>
+        <button ${s.available ? '' : 'disabled'}>${s.available ? 'Book' : 'Booked'}</button>
+      </div>
+    `).join('');
+
+    return `
+      <div class="day">
+        <h3>${fmtDateLabel(day.date)} <span class="muted">(${day.date})</span></h3>
+        <div class="slots">${content}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// --- 4) book click handler ---
+els.daysWrap.addEventListener('click', async (e)=>{
+  const slotEl = e.target.closest('.slot');
+  if(!slotEl) return;
+  const btn = slotEl.querySelector('button');
+  if (btn.disabled) return;
+
+  const doctorId = els.doctorSel.value;
+  const date = slotEl.dataset.date;
+  const start = slotEl.dataset.start;
+
+  btn.disabled = true; const prevTxt = btn.textContent; btn.textContent = 'Booking…';
+  try{
+    const r = await fetch('/api/appointments', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      credentials:'include',
+      body: JSON.stringify({ doctorId, patientId: CURRENT_USER.sub, date, start })
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      alert(data.error || 'Failed to book');
+    } else {
+      alert('✅ Booked!');
+    }
+  }catch(err){
+    console.error(err);
+    alert('Network error');
+  }finally{
+    await loadTwoWeeks(); // refresh grid
+  }
+});
+
+// --- init ---
+(async function init(){
+  await checkAuth();
+  await loadDoctors();
+  els.doctorSel.addEventListener('change', loadTwoWeeks);
+})();
+</script>
+</body>
+</html>

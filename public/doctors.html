@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>NeuralHeal · Doctors</title>
+<style>
+  :root{
+    --bg:#0f1115;--card:#171a21;--muted:#8a94a7;--text:#e7ebf3;--accent:#7aa2ff;--chip:#232734;
+  }
+  *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;background:linear-gradient(180deg,#0b0e14, #121622);}
+  header{position:sticky;top:0;z-index:3;background:rgba(15,17,21,.7);backdrop-filter:blur(10px);border-bottom:1px solid #1f2430}
+  .wrap{max-width:1100px;margin:0 auto;padding:18px 16px}
+  .title{display:flex;align-items:center;gap:12px;color:var(--text)}
+  .title h1{font-size:20px;margin:0} .pill{font-size:12px;color:#cbd5e1;background:#1e2433;border:1px solid #2a3042;padding:4px 8px;border-radius:999px}
+  .toolbar{display:grid;grid-template-columns:1fr 220px 120px;gap:10px;margin-top:12px}
+  input,select{background:#0e1118;border:1px solid #263049;color:var(--text);padding:10px 12px;border-radius:10px;outline:none}
+  input:focus,select:focus{border-color:#3553ff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:18px}
+  .card{background:var(--card);border:1px solid #22293a;border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.24)}
+  .head{display:flex;gap:12px;align-items:center}
+  .avatar{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#3b82f6,#6366f1);display:grid;place-items:center;color:white;font-weight:700}
+  .name{color:var(--text);font-weight:700;margin:0} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+  .chip{background:var(--chip);border:1px solid #30374a;color:#cbd5e1;font-size:12px;padding:4px 8px;border-radius:999px}
+  .meta{margin-top:12px;color:#b8c3d9;font-size:13px;line-height:1.5}
+  .cta{margin-top:14px;display:flex;gap:8px}
+  .btn{cursor:pointer;border-radius:10px;border:1px solid #31406a;background:#0e1322;color:#e5edff;padding:9px 12px;font-weight:600}
+  .btn:hover{border-color:#4961ff;background:#0e1530}
+  .ghost{background:transparent;color:#a9b5d1;border-color:#2b3550}
+  .empty,.error,.loading{color:#a9b5d1;text-align:center;margin:40px 0}
+  @media (max-width:760px){.toolbar{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="title">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3v18M3 12h18" stroke="#7aa2ff" stroke-width="2" stroke-linecap="round"/></svg>
+      <h1>Find your Doctor</h1>
+      <span class="pill" id="countPill">0 doctors</span>
+    </div>
+    <div class="toolbar">
+      <input id="q" placeholder="Search name, qualification, email…" />
+      <select id="spec">
+        <option value="">All specialities</option>
+      </select>
+      <select id="sort">
+        <option value="recent">Recent</option>
+        <option value="name">Name A→Z</option>
+      </select>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="state" class="loading">Loading doctors…</div>
+  <section id="grid" class="grid" hidden></section>
+</main>
+
+<script>
+const API = '/api/doctors'; // your endpoint from earlier
+const grid = document.getElementById('grid');
+const stateEl = document.getElementById('state');
+const qEl = document.getElementById('q');
+const specEl = document.getElementById('spec');
+const sortEl = document.getElementById('sort');
+const countPill = document.getElementById('countPill');
+
+let ALL = [];
+
+function fmt(s){ return (s||'').toString(); }
+function initials(name){
+  const p = fmt(name).trim().split(/\s+/).slice(0,2);
+  return p.map(x=>x[0]?.toUpperCase()||'D').join('');
+}
+function render(doctors){
+  grid.innerHTML = doctors.map(d => {
+    const chips = [
+      d.speciality && `<span class="chip">${fmt(d.speciality)}</span>`,
+      d.qualification && `<span class="chip">${fmt(d.qualification)}</span>`,
+      d.phone && `<span class="chip">☎ ${fmt(d.phone)}</span>`,
+      d.email && `<span class="chip">✉ ${fmt(d.email)}</span>`
+    ].filter(Boolean).join('');
+    return `
+      <article class="card">
+        <div class="head">
+          <div class="avatar">${initials(d.name)}</div>
+          <div>
+            <h3 class="name">${fmt(d.name)}</h3>
+            <p class="sub">${fmt(d.speciality) || '—'}</p>
+          </div>
+        </div>
+        <div class="chips">${chips}</div>
+        <div class="meta">
+          ${d.age ? `Age: ${d.age}` : ''} ${d.createdIso ? ` · Joined: ${new Date(d.createdIso).toLocaleDateString()}` : ''}
+        </div>
+        <div class="cta">
+          <button class="btn">View profile</button>
+          <button class="btn ghost see-slots" data-id="${d.id}">See slots</button>
+
+        </div>
+      </article>`;
+  }).join('');
+  countPill.textContent = `${doctors.length} doctor${doctors.length===1?'':'s'}`;
+  stateEl.hidden = true;
+  grid.hidden = false;
+}
+
+function applyFilters(){
+  const q = qEl.value.toLowerCase().trim();
+  const spec = specEl.value;
+  let list = ALL.slice();
+
+  if (spec) list = list.filter(d => (d.speciality||'').toLowerCase() === spec.toLowerCase());
+  if (q){
+    list = list.filter(d => {
+      const hay = `${d.name||''} ${d.speciality||''} ${d.qualification||''} ${d.email||''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  const sort = sortEl.value;
+  if (sort === 'name') list.sort((a,b)=>fmt(a.name).localeCompare(fmt(b.name)));
+  else list.sort((a,b)=> (b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+
+  render(list);
+}
+
+async function load(){
+  try{
+    const r = await fetch(API);
+    if(!r.ok){ throw new Error(`HTTP ${r.status}`); }
+    const { doctors } = await r.json();
+    ALL = doctors || [];
+
+    // populate specialities
+    const uniq = [...new Set(ALL.map(d => fmt(d.speciality)).filter(Boolean))].sort();
+    specEl.innerHTML = `<option value="">All specialities</option>` + uniq.map(s=>`<option>${s}</option>`).join('');
+
+    applyFilters();
+  }catch(e){
+    stateEl.className = 'error';
+    stateEl.textContent = 'Failed to load doctors. Check server and /api/doctors.';
+  }
+}
+
+qEl.addEventListener('input', applyFilters);
+specEl.addEventListener('change', applyFilters);
+sortEl.addEventListener('change', applyFilters);
+
+load();
+</script>
+<!-- Simple Modal -->
+<div id="slotsModal" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5);z-index:50">
+    <div style="background:#171a21;border:1px solid #22293a;border-radius:14px;max-width:520px;width:92%;padding:16px;color:#e7ebf3">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0;font-size:18px">Available Slots</h3>
+        <button id="closeModal" class="btn" style="padding:6px 10px">Close</button>
+      </div>
+      <div id="slotsList" style="font-size:14px;line-height:1.6"></div>
+    </div>
+  </div>
+  
+  <script>
+  // Modal helpers
+  const modal = document.getElementById('slotsModal');
+  const slotsList = document.getElementById('slotsList');
+  document.getElementById('closeModal').onclick = () => (modal.style.display = 'none');
+  
+  // Delegate click on "See slots" buttons
+  grid.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.see-slots');
+    if (!btn) return;
+  
+    const doctorId = btn.dataset.id;
+    try {
+      // fetch slots
+      const r = await fetch(`/api/doctors/${doctorId}/slots`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const { slots } = await r.json();
+  
+      // render slots
+      if (!slots || slots.length === 0) {
+        slotsList.innerHTML = `<div style="color:#a9b5d1">No slots configured.</div>`;
+      } else {
+        slotsList.innerHTML = `
+          <table style="width:100%;border-collapse:collapse">
+            <thead>
+              <tr>
+                <th style="text-align:left;border-bottom:1px solid #2b3550;padding:6px 4px">Day</th>
+                <th style="text-align:left;border-bottom:1px solid #2b3550;padding:6px 4px">Start</th>
+                <th style="text-align:left;border-bottom:1px solid #2b3550;padding:6px 4px">End</th>
+                <th style="text-align:left;border-bottom:1px solid #2b3550;padding:6px 4px">Fee</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${slots.map(s => `
+                <tr>
+                  <td style="padding:6px 4px;border-bottom:1px solid #232734">${s.day||'-'}</td>
+                  <td style="padding:6px 4px;border-bottom:1px solid #232734">${s.start||'-'}</td>
+                  <td style="padding:6px 4px;border-bottom:1px solid #232734">${s.end||'-'}</td>
+                  <td style="padding:6px 4px;border-bottom:1px solid #232734">${s.fee!=null ? `₹${s.fee}` : '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+      modal.style.display = 'flex';
+    } catch (err) {
+      console.error(err);
+      alert('Failed to load slots. Check /api/doctors/:id/slots and server logs.');
+    }
+  });
+  </script>
+  
+</body>
+</html>

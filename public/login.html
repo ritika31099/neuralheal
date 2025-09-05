@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>User Login</title>
+</head>
+<body>
+  <h1>User Login</h1>
+  <form id="loginForm">
+    <label>Email: <input type="email" id="email" required></label><br><br>
+    <label>Password: <input type="password" id="password" required></label><br><br>
+    <button type="submit">Login</button>
+  </form>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value.trim();
+
+      try {
+        const resp = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const result = await resp.json();
+
+        if (result.success) {
+          alert(`✅ Login successful! Welcome, ${result.user.name}`);
+        } else {
+          alert(`❌ Login failed: ${result.error}`);
+        }
+      } catch (err) {
+        console.error(err);
+        alert('❌ Network error');
+      }
+    });
+  </script>
+</body>
+</html>
